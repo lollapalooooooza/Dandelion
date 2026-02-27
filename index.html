@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dandelion · Breath into Poetry</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=Space+Mono:wght@400&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#050508}
+  canvas{display:block}
+  #overlay{
+    position:fixed;top:0;left:0;width:100%;height:100%;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    z-index:100;background:rgba(5,5,8,0.94);transition:opacity 1.2s ease;
+    font-family:'Cormorant Garamond',serif;color:#c8c2b4;
+  }
+  #overlay.hidden{opacity:0;pointer-events:none}
+  #overlay h1{font-size:2.8rem;font-weight:300;letter-spacing:.25em;margin-bottom:.4em;color:#e0dace;font-style:italic}
+  #overlay p{font-size:1.05rem;font-weight:300;letter-spacing:.1em;margin-bottom:2.2em;opacity:.55;text-align:center;line-height:2;max-width:440px}
+  #startBtn{
+    padding:15px 52px;border:1px solid rgba(200,194,180,.25);background:transparent;
+    color:#c8c2b4;font-size:1rem;letter-spacing:.25em;cursor:pointer;border-radius:0;
+    transition:all .4s ease;font-family:'Cormorant Garamond',serif;text-transform:uppercase;
+  }
+  #startBtn:hover{background:rgba(200,194,180,.06);border-color:rgba(200,194,180,.45);letter-spacing:.35em}
+  #debug{
+    position:fixed;top:12px;left:12px;z-index:50;
+    font-family:'Space Mono',monospace;font-size:10px;
+    color:rgba(140,200,140,.75);background:rgba(0,0,0,.6);
+    padding:10px 14px;border-radius:3px;display:none;
+    line-height:1.7;pointer-events:none;backdrop-filter:blur(4px);
+  }
+  #hint{
+    position:fixed;bottom:28px;left:50%;transform:translateX(-50%);z-index:50;
+    font-family:'Cormorant Garamond',serif;font-size:14px;
+    color:rgba(200,194,180,.35);letter-spacing:.2em;
+    pointer-events:none;transition:opacity 1.5s ease;font-style:italic;
+  }
+  #countdown{
+    position:fixed;top:50%;right:32px;transform:translateY(-50%);z-index:50;
+    font-family:'Space Mono',monospace;font-size:11px;
+    color:rgba(200,194,180,0);letter-spacing:.12em;
+    pointer-events:none;transition:color 1s ease;
+    writing-mode:vertical-rl;text-orientation:mixed;
+  }
+  #countdown.visible{color:rgba(200,194,180,.3)}
+  #videoContainer{
+    position:fixed;bottom:12px;right:12px;z-index:40;
+    width:140px;height:105px;border-radius:4px;overflow:hidden;
+    border:1px solid rgba(255,255,255,.08);display:none;
+  }
+  #videoContainer video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+</style>
+</head>
+<body>
+<div id="overlay">
+  <h1>Dandelion</h1>
+  <p>Open your mouth and blow gently toward the camera.<br>Seeds will scatter and reform into poetry.</p>
+  <button id="startBtn">Begin</button>
+</div>
+<div id="debug"></div>
+<div id="hint">Blow gently to release the seeds…</div>
+<div id="countdown"></div>
+<div id="videoContainer"><video id="video" autoplay playsinline></video></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script>
+// ═══════════════════════════════════════════
+// POEMS — English, 8 moods
+// ═══════════════════════════════════════════
+const POEMS=[
+{id:1,mood:"calm",lines:["The moon pours silence","across the still water","and I sit here, breathing","with the rhythm of the earth"]},
+{id:2,mood:"calm",lines:["Mountains hold their secrets","in layers of blue mist","I ask for nothing","the wind answers anyway"]},
+{id:3,mood:"calm",lines:["A single leaf drifts down","unhurried, unbothered","it knows where it belongs","even before it lands"]},
+{id:4,mood:"calm",lines:["After the rain, the air","tastes like a second chance","every puddle reflects","a sky that forgave the storm"]},
+{id:5,mood:"calm",lines:["Tea steam curls upward","dissolving into nothing","sometimes the most beautiful things","are the ones that disappear"]},
+{id:6,mood:"calm",lines:["Sit still long enough","and the world will come to you","a bird, a breeze, a thought","arriving exactly on time"]},
+{id:7,mood:"calm",lines:["The river doesn't rush","yet it reaches the sea","patience is not waiting","it is flowing without fear"]},
+{id:8,mood:"calm",lines:["Snow falls like a secret","the world agrees to keep","every flake a whisper","hush, just be"]},
+{id:9,mood:"tender",lines:["When I think of you","the wind turns sweet","if longing had a shape","it would be a dandelion"]},
+{id:10,mood:"tender",lines:["You walked into spring","and the blossoms took notice","even the light leaned closer","just to see you smile"]},
+{id:11,mood:"tender",lines:["I folded the moon","into a letter for you","may your dreams have wind","and the wind carry my name"]},
+{id:12,mood:"tender",lines:["Some people arrive","like the first warm day","you don't remember the moment","but suddenly everything is alive"]},
+{id:13,mood:"tender",lines:["I wrote you a poem","and hid it in a flower","when you pass by someday","it will bloom for you alone"]},
+{id:14,mood:"tender",lines:["Your hand reached out","carrying the warmth of the sun","in that moment I knew","tenderness could be given away"]},
+{id:15,mood:"tender",lines:["The distance between us","is measured in heartbeats","each one a little softer","each one a little closer"]},
+{id:16,mood:"tender",lines:["If I could keep one thing","from this spinning world","it would be the way you laugh","like rain on a summer roof"]},
+{id:17,mood:"lonely",lines:["Walking alone tonight","my shadow keeps its distance","the streetlights come on","none of them is home"]},
+{id:18,mood:"lonely",lines:["The room is too large","echoes replace conversation","the stars outside are bright","but no one is here to share"]},
+{id:19,mood:"lonely",lines:["Three a.m. in this city","only I am awake","the phone lights up then dims","there is no one to call"]},
+{id:20,mood:"lonely",lines:["It's raining again","one person under the umbrella","the sound is so loud","but it can't drown the quiet inside"]},
+{id:21,mood:"lonely",lines:["Everyone at the station left","only the wind stayed","the next train will come","but it doesn't matter where"]},
+{id:22,mood:"lonely",lines:["Behind every lit window","lives someone else's story","I turn off the light","and befriend the dark"]},
+{id:23,mood:"lonely",lines:["The birds have gone south","leaving a gap in the sky","I stand in autumn","a tree that forgot its leaves"]},
+{id:24,mood:"lonely",lines:["Silence is not empty","it is full of everything","I never said out loud","and no one thought to ask"]},
+{id:25,mood:"nostalgic",lines:["The chimney smoke of home","still curls the same in my mind","only the tree by the door","has grown taller than me"]},
+{id:26,mood:"nostalgic",lines:["I found an old photograph","the smile frozen in summer","the people in it scattered","and summer never came back"]},
+{id:27,mood:"nostalgic",lines:["A song I used to know","turned the street a different color","I walked the same path again","but the season beside me changed"]},
+{id:28,mood:"nostalgic",lines:["When I was small the sky was vast","big enough for every dream","growing up taught me gently","some dreams dissolve when you wake"]},
+{id:29,mood:"nostalgic",lines:["That road I walked for years","now feels like only three steps","the first was meeting you","the last step was goodbye"]},
+{id:30,mood:"nostalgic",lines:["The old street is still there","but the candy seller is gone","the tree on the corner","remembers everything for me"]},
+{id:31,mood:"nostalgic",lines:["Grandmother's kitchen","always smelled like warmth","I learned to cook but somehow","nothing tastes the same"]},
+{id:32,mood:"nostalgic",lines:["If I could go back","I would look a little longer","those ordinary days","were the best days of all"]},
+{id:33,mood:"wonder",lines:["Have you seen the stars","at three in the morning","each one is speaking","in a language made of light"]},
+{id:34,mood:"wonder",lines:["Fireflies carry tiny lanterns","writing poems in the dark","every stroke is light","every line fades instantly"]},
+{id:35,mood:"wonder",lines:["A single seed","how does it know which way to grow","maybe the answer is in the wind","or deep inside the earth"]},
+{id:36,mood:"wonder",lines:["What lies beyond the ocean","another ocean, or perhaps","a dream that never","learned how to wake"]},
+{id:37,mood:"wonder",lines:["Clouds don't know their shape","wind doesn't know its way","the most beautiful things","happen when no one is trying"]},
+{id:38,mood:"wonder",lines:["A butterfly crossed the garden","the garden kept its wings","but the butterfly forgot","it was once a caterpillar"]},
+{id:39,mood:"wonder",lines:["When the first snowflake fell","the whole world went quiet","as if the sky was saying","shh, let me tell you a secret"]},
+{id:40,mood:"wonder",lines:["Children blow bubbles skyward","each one a tiny universe","when it bursts, does anyone","inside it wonder why"]},
+{id:41,mood:"anxious",lines:["The ceiling has no answers","but I stared at it all night","what turns isn't my body","it's the thoughts I can't unknot"]},
+{id:42,mood:"anxious",lines:["Always running out of time","too late to grow, too late to speak","time is sand slipping through","the tighter I grip the faster it falls"]},
+{id:43,mood:"anxious",lines:["Standing at the crossroads","every path vanishes into fog","my feet more hesitant than my heart","the wind blows past like a deadline"]},
+{id:44,mood:"anxious",lines:["I pick up the phone, put it down","pick it up, put it down again","some words stuck in my throat","not rising, not falling, just hanging"]},
+{id:45,mood:"anxious",lines:["Tomorrow will come regardless","but I'm not ready for it","like a test without warning","all the answers blurred"]},
+{id:46,mood:"anxious",lines:["In a crowd I don't belong","wearing a borrowed smile","everyone knows where they're going","only I am spinning in place"]},
+{id:47,mood:"defiant",lines:["You called me a weed","then I'll be the wildest one","flowers grow through stone","who says small can't be fierce"]},
+{id:48,mood:"defiant",lines:["The wind blows against me","I walk forward anyway","if I fall I'll stare at the sky","even the sky isn't impressive"]},
+{id:49,mood:"defiant",lines:["Misunderstood? So what","the moon shines alone just fine","silence isn't surrender","it's saving up for thunder"]},
+{id:50,mood:"defiant",lines:["The night can't hold me down","I am the light in the crack","just you watch","dawn is only a matter of time"]},
+{id:51,mood:"defiant",lines:["Life dealt a bad hand","I'll play it like a masterpiece","losing doesn't matter","at least I stood on my feet"]},
+{id:52,mood:"defiant",lines:["Even a single match","must burn at least once","brief, perhaps","but it lit up the dark"]},
+{id:53,mood:"bittersweet",lines:["The flowers bloomed unnoticed","only mourned when they fell","beauty is always like this","precious only in hindsight"]},
+{id:54,mood:"bittersweet",lines:["The best goodbyes","look like casual waves","the tears that follow","are yours alone to keep"]},
+{id:55,mood:"bittersweet",lines:["Growing up is sweet","so sweet it stings a little","you learn to smile","and to hold back tears"]},
+{id:56,mood:"bittersweet",lines:["Time took many things","but left a few behind","scars became stories","regrets became poems"]},
+{id:57,mood:"bittersweet",lines:["Autumn is for missing people","and missing is for silence","falling leaves aren't dying","they embrace the earth anew"]},
+{id:58,mood:"bittersweet",lines:["We didn't stop talking","we just agreed on silence","sometimes I smile at the thought","then go on living my life"]},
+{id:59,mood:"bittersweet",lines:["Sunsets are beautiful","because they refuse to stay","just like the moments that matter","they only glow in memory"]},
+{id:60,mood:"bittersweet",lines:["The bookmark in that old book","has been dry for years","the story moved on long ago","but the leaf stayed on that page"]}
+];
+
+// ═══════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════
+// --- Mouth detection thresholds (FaceMesh only, no mic) ---
+// mouthOpenRatio baseline ~0.05-0.10 at rest, ~0.3-0.6 when blowing
+const MOUTH_OPEN_THRESH = 0.28;    // must exceed this to count as "blowing"
+const MOUTH_CLOSE_THRESH = 0.18;   // must drop below this to count as "stopped"
+const BLOW_CONFIRM_FRAMES = 8;     // consecutive frames above threshold to confirm blow (anti-false-trigger)
+const BLOW_RELEASE_FRAMES = 12;    // consecutive frames below threshold to confirm stop
+
+const STOP_TIME = 500;    // ms after confirmed stop → HOLD
+const HOLD_DURATION = 600; // ms in HOLD → AGGREGATING
+const WIND_STRENGTH = 0.9;
+const IMPULSE_STRENGTH = 7.5;
+const NUM_PARTICLES = 1000;
+const TARGET_SAMPLE_STEP = 3;   // denser sampling for larger text
+const ALPHA_THRESHOLD = 25;
+const DISPLAY_TIMEOUT = 15000;  // 15s → auto reform
+const MAX_AGGREGATE_TIME = 5500; // max 5.5s for aggregation
+
+// Palettes
+const PAL={
+  def:[[232,226,214],[200,192,178],[185,200,190],[220,205,185],[195,188,210]],
+  calm:[[175,210,225],[195,220,235],[165,195,215],[210,228,240],[185,205,220]],
+  tender:[[245,200,200],[255,218,205],[235,195,215],[248,222,212],[240,205,200]],
+  lonely:[[168,175,200],[185,190,210],[162,170,195],[198,198,215],[175,182,205]],
+  nostalgic:[[225,205,175],[215,198,168],[235,215,185],[205,190,160],[220,205,180]],
+  wonder:[[200,222,245],[178,212,240],[212,228,250],[192,218,245],[208,235,255]],
+  anxious:[[215,195,195],[205,188,190],[222,202,198],[198,182,185],[218,205,205]],
+  defiant:[[245,215,182],[240,205,175],[250,225,195],[235,198,170],[245,220,190]],
+  bittersweet:[[215,205,215],[205,198,210],[225,215,220],[200,195,208],[218,210,220]]
+};
+
+// ═══════════════════════════════════════════
+// GLOBALS
+// ═══════════════════════════════════════════
+let particles=[], targets=[], currentPoem=null, currentMood='calm', pg;
+const S={IDLE:0,DISPERSING:1,HOLD:2,AGGREGATING:3,DISPLAY:4,REFORMING:5};
+let state=S.IDLE, stateTimer=0, lineRevealIndex=0, displayStartTime=0, aggregateStartTime=0, reformProgress=0;
+
+// Mouth detection state
+let mouthOpenRatio=0;
+let mouthOpenRatioSmoothed=0;
+let blowConfirmCount=0;   // consecutive "open" frames
+let blowReleaseCount=0;   // consecutive "closed" frames
+let isBlowing=false;       // debounced blow state
+let breathPowerSm=0;       // smoothed power for visuals (0-1)
+
+// Breath analytics for mood
+let breathStartTime=0, breathDuration=0, breathPeak=0, breathPulses=0, wasBlow=false;
+
+// FaceMesh
+let faceMesh=null, faceLandmarks=null, videoEl=null, cameraStarted=false;
+
+// Audio
+let audioCtx=null, musicPlaying=false, musicGain=null, musicNodes=[];
+
+// Background
+let bgStars=[], bgFloaters=[];
+let showDebug=false, cx, cy, windTime=0;
+let dandelionSeeds=[], dandelionStemPts=[];
+// Poem text overlay state
+let poemFontSize=30, poemLineHeight=66, poemStartY=0;
+let textOverlayAlpha=0; // 0→1 fade for text glow overlay
+
+// ═══════════════════════════════════════════
+// AMBIENT AUDIO (no mic — just background music)
+// ═══════════════════════════════════════════
+function initAudio(){
+  if(audioCtx)return;
+  audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+  musicGain=audioCtx.createGain();musicGain.gain.value=0;
+  musicGain.connect(audioCtx.destination);
+}
+function startMusic(){
+  if(!audioCtx||musicPlaying)return;musicPlaying=true;
+  const notes=[130.81,196.00,261.63,329.63,392.00];
+  musicNodes=[];
+  for(let i=0;i<notes.length;i++){
+    let o=audioCtx.createOscillator(),g=audioCtx.createGain(),f=audioCtx.createBiquadFilter();
+    o.type=i<2?'sine':'triangle';o.frequency.value=notes[i];
+    let lfo=audioCtx.createOscillator(),lg=audioCtx.createGain();
+    lfo.frequency.value=0.07+i*0.035;lg.gain.value=1.0+i*0.2;
+    lfo.connect(lg);lg.connect(o.frequency);lfo.start();
+    f.type='lowpass';f.frequency.value=450+i*160;f.Q.value=0.7;
+    g.gain.value=0.022/(i+1);
+    o.connect(f);f.connect(g);g.connect(musicGain);o.start();
+    musicNodes.push({o,g,f,lfo,lg});
+  }
+  musicGain.gain.linearRampToValueAtTime(0.28,audioCtx.currentTime+2.5);
+}
+function stopMusic(){
+  if(!musicPlaying||!audioCtx)return;
+  musicGain.gain.linearRampToValueAtTime(0,audioCtx.currentTime+4);
+  setTimeout(()=>{musicNodes.forEach(n=>{try{n.o.stop();n.lfo.stop();}catch(e){}});musicNodes=[];musicPlaying=false;},4500);
+}
+function setMusicIntensity(v){
+  if(!musicGain||!musicPlaying)return;
+  musicGain.gain.linearRampToValueAtTime(0.1+v*0.55,audioCtx.currentTime+0.15);
+  musicNodes.forEach((n,i)=>{n.f.frequency.linearRampToValueAtTime(300+v*1500+i*180,audioCtx.currentTime+0.15);});
+}
+
+// ═══════════════════════════════════════════
+// DANDELION GEOMETRY
+// ═══════════════════════════════════════════
+function buildDandelion(){
+  dandelionSeeds=[];dandelionStemPts=[];
+  let hx=cx,hy=cy-15,numArms=36;
+  for(let i=0;i<numArms;i++){
+    let base=(TWO_PI/numArms)*i;
+    let angle=base+(Math.random()-0.5)*0.12;
+    let armLen=60+Math.random()*45;
+    let segs=4;
+    for(let s=0;s<=segs;s++){
+      let t=s/segs,r=armLen*t;
+      let co=sin(t*PI)*(Math.random()-0.5)*10;
+      dandelionSeeds.push({x:hx+cos(angle)*r+cos(angle+HALF_PI)*co,y:hy+sin(angle)*r+sin(angle+HALF_PI)*co,arm:i,t,angle,baseR:r,fluffy:t>0.75,sz:t>0.75?2+Math.random()*2.5:0.8+Math.random()*0.8,al:50+t*160});
+    }
+    let tipX=hx+cos(angle)*armLen,tipY=hy+sin(angle)*armLen;
+    for(let f=0;f<8+Math.floor(Math.random()*6);f++){
+      let fa=angle+(Math.random()-0.5)*1.4,fl=10+Math.random()*18;
+      dandelionSeeds.push({x:tipX+cos(fa)*fl,y:tipY+sin(fa)*fl,arm:i,t:1,angle:fa,baseR:armLen+fl,fluffy:true,sz:0.4+Math.random()*1.4,al:30+Math.random()*90});
+    }
+    for(let f=0;f<3+Math.floor(Math.random()*3);f++){
+      let fa=angle+(Math.random()-0.5)*0.8,fl=4+Math.random()*8;
+      dandelionSeeds.push({x:tipX+cos(fa)*fl,y:tipY+sin(fa)*fl,arm:i,t:0.9,angle:fa,baseR:armLen+fl,fluffy:true,sz:0.3+Math.random()*0.6,al:20+Math.random()*40});
+    }
+  }
+  let sTop=hy+12,sBot=cy+height*0.3;
+  for(let i=0;i<=24;i++){let t=i/24;dandelionStemPts.push({x:hx+sin(t*PI*1.3)*7,y:sTop+(sBot-sTop)*t,t});}
+}
+
+// ═══════════════════════════════════════════
+// BACKGROUND
+// ═══════════════════════════════════════════
+function initBg(){
+  for(let i=0;i<70;i++) bgStars.push({x:Math.random()*3000,y:Math.random()*3000,sz:0.3+Math.random()*1.3,sp:0.004+Math.random()*0.014,off:Math.random()*TWO_PI,al:12+Math.random()*30});
+  for(let i=0;i<15;i++) bgFloaters.push({x:Math.random()*3000,y:Math.random()*3000,vx:(Math.random()-0.5)*0.12,vy:-0.04-Math.random()*0.08,sz:0.8+Math.random()*2,al:6+Math.random()*14,no:Math.random()*1000});
+}
+function drawBg(){
+  noStroke();
+  for(let s of bgStars){let tw=(sin(frameCount*s.sp+s.off)+1)*0.5;fill(195,200,220,s.al*(0.25+tw*0.75));ellipse(s.x%width,s.y%height,s.sz*(0.7+tw*0.5));}
+  for(let f of bgFloaters){
+    f.x+=f.vx+(noise(f.no+frameCount*0.002)-0.5)*0.25;f.y+=f.vy;
+    if(f.y<-10){f.y=height+10;f.x=Math.random()*width;}
+    if(f.x<-10)f.x=width+10;if(f.x>width+10)f.x=-10;
+    let pu=(sin(frameCount*0.018+f.no)+1)*0.5;
+    fill(195,200,215,f.al*(0.4+pu*0.6));ellipse(f.x,f.y,f.sz);
+    fill(195,200,215,f.al*0.15*pu);ellipse(f.x,f.y,f.sz*4.5);
+  }
+  let vg=drawingContext;
+  let gr=vg.createRadialGradient(cx,cy,min(width,height)*0.22,cx,cy,max(width,height)*0.82);
+  gr.addColorStop(0,'rgba(5,5,8,0)');gr.addColorStop(1,'rgba(5,5,8,0.45)');
+  vg.fillStyle=gr;vg.fillRect(0,0,width,height);
+}
+
+// ═══════════════════════════════════════════
+// p5 SETUP
+// ═══════════════════════════════════════════
+function setup(){
+  createCanvas(windowWidth,windowHeight);pixelDensity(1);
+  cx=width/2;cy=height/2;
+  pg=createGraphics(width,height);pg.pixelDensity(1);
+  buildDandelion();initBg();
+  for(let i=0;i<NUM_PARTICLES;i++) particles.push(new Particle(i));
+  assignDandelionPos();
+  textFont('Cormorant Garamond,Georgia,serif');noStroke();
+}
+function assignDandelionPos(){
+  for(let i=0;i<particles.length;i++){
+    if(i<dandelionSeeds.length){
+      let d=dandelionSeeds[i];
+      particles[i].homeX=d.x;particles[i].homeY=d.y;
+      particles[i].pos.set(d.x+(Math.random()-0.5)*2,d.y+(Math.random()-0.5)*2);
+      particles[i].seedData=d;
+    }else{
+      let a=Math.random()*TWO_PI,r=15+Math.random()*55;
+      particles[i].homeX=cx+cos(a)*r;particles[i].homeY=cy+sin(a)*r;
+      particles[i].pos.set(particles[i].homeX,particles[i].homeY);
+      particles[i].seedData=null;
+    }
+  }
+}
+
+// ═══════════════════════════════════════════
+// p5 DRAW
+// ═══════════════════════════════════════════
+function draw(){
+  let ta=state===S.AGGREGATING||state===S.DISPLAY?16:state===S.REFORMING?12:26;
+  fill(5,5,8,ta);rect(0,0,width,height);
+  drawBg();
+  updateMouthDetection();
+  updateStateMachine();
+  windTime+=0.003;
+  if(state===S.IDLE||state===S.REFORMING) drawDandelionDetail();
+  for(let p of particles){p.update();p.display();}
+  drawPoemTextOverlay();
+  drawCountdownOnCanvas();
+  if(showDebug) updateDebugPanel();
+}
+
+// ═══════════════════════════════════════════
+// MOUTH DETECTION — robust, anti-false-trigger
+// Uses multiple landmark pairs for reliable mouth openness
+// ═══════════════════════════════════════════
+function updateMouthDetection(){
+  if(!faceLandmarks){
+    mouthOpenRatio=0;
+    mouthOpenRatioSmoothed=lerp(mouthOpenRatioSmoothed,0,0.1);
+    blowConfirmCount=0;
+    if(isBlowing){blowReleaseCount++;if(blowReleaseCount>=BLOW_RELEASE_FRAMES){isBlowing=false;blowReleaseCount=0;}}
+    breathPowerSm=lerp(breathPowerSm,0,0.12);
+    return;
+  }
+
+  let pts=faceLandmarks;
+
+  // Primary: upper inner lip (13) ↔ lower inner lip (14)
+  let lip13=pts[13], lip14=pts[14];
+  // Secondary: upper outer lip (0) ↔ chin area (17) — broader measure
+  let lip0=pts[0], lip17=pts[17];
+  // Width: left corner (78) ↔ right corner (308)
+  let left78=pts[78], right308=pts[308];
+  // Additional: upper lip top (12) ↔ lower lip bottom (15)
+  let lip12=pts[12], lip15=pts[15];
+
+  if(!lip13||!lip14||!left78||!right308) return;
+
+  let mouthW=Math.hypot(left78.x-right308.x, left78.y-right308.y);
+  if(mouthW<0.001) return;
+
+  // Inner lip gap (most sensitive to actual opening)
+  let innerGap=Math.hypot(lip13.x-lip14.x, lip13.y-lip14.y);
+  let innerRatio=innerGap/mouthW;
+
+  // Outer lip gap (backup measure)
+  let outerGap=lip12&&lip15?Math.hypot(lip12.x-lip15.x,lip12.y-lip15.y):innerGap;
+  let outerRatio=outerGap/mouthW;
+
+  // Combined ratio — weighted average
+  mouthOpenRatio=innerRatio*0.65 + outerRatio*0.35;
+
+  // Smooth to reduce jitter
+  mouthOpenRatioSmoothed=lerp(mouthOpenRatioSmoothed,mouthOpenRatio,0.25);
+
+  // Debounced blow detection with hysteresis
+  if(!isBlowing){
+    // Need MOUTH_OPEN_THRESH exceeded for BLOW_CONFIRM_FRAMES consecutive frames
+    if(mouthOpenRatioSmoothed>MOUTH_OPEN_THRESH){
+      blowConfirmCount++;
+      if(blowConfirmCount>=BLOW_CONFIRM_FRAMES){
+        isBlowing=true;
+        blowConfirmCount=0;
+        blowReleaseCount=0;
+      }
+    }else{
+      blowConfirmCount=Math.max(0,blowConfirmCount-2); // decay faster than build
+    }
+  }else{
+    // Need MOUTH_CLOSE_THRESH for BLOW_RELEASE_FRAMES to stop
+    if(mouthOpenRatioSmoothed<MOUTH_CLOSE_THRESH){
+      blowReleaseCount++;
+      if(blowReleaseCount>=BLOW_RELEASE_FRAMES){
+        isBlowing=false;
+        blowReleaseCount=0;
+        blowConfirmCount=0;
+      }
+    }else{
+      blowReleaseCount=Math.max(0,blowReleaseCount-2);
+    }
+  }
+
+  // Compute visual breath power — mapped from mouth openness
+  let rawPower=isBlowing?constrain((mouthOpenRatioSmoothed-MOUTH_CLOSE_THRESH)/(0.6-MOUTH_CLOSE_THRESH),0.2,1):0;
+  breathPowerSm=lerp(breathPowerSm,rawPower,isBlowing?0.18:0.1);
+}
+
+// ═══════════════════════════════════════════
+// DANDELION RENDER
+// ═══════════════════════════════════════════
+function drawDandelionDetail(){
+  push();
+  let sw=sin(frameCount*0.007)*3;
+  let show=state===S.REFORMING?reformProgress:1;
+  stroke(125,120,108,38*show);strokeWeight(2.2);noFill();
+  beginShape();for(let p of dandelionStemPts)curveVertex(p.x+sw*p.t,p.y);endShape();
+  stroke(155,150,138,14*show);strokeWeight(0.5);
+  beginShape();for(let p of dandelionStemPts)curveVertex(p.x+sw*p.t-1.2,p.y);endShape();
+  let hx=cx,hy=cy-15,drawn=new Set();
+  for(let sd of dandelionSeeds){
+    if(sd.t<0.15||sd.fluffy)continue;
+    if(drawn.has(sd.arm))continue;drawn.add(sd.arm);
+    stroke(155,150,138,18*show*sd.t);strokeWeight(0.35+(1-sd.t)*0.5);
+    let fr=sd.baseR*0.08;
+    line(hx+cos(sd.angle)*fr+sw*sd.t*0.15,hy+sin(sd.angle)*fr,sd.x+sw*sd.t*0.3,sd.y);
+  }
+  noStroke();
+  for(let r=22;r>0;r-=1.5){fill(185,180,165,map(r,22,0,2,18)*show);ellipse(hx+sw*0.1,hy,r*2,r*2);}
+  fill(220,215,200,3*show);
+  for(let i=0;i<10;i++)ellipse(hx+sw*0.1,hy,85+i*9,85+i*9);
+  stroke(210,205,190,12*show);strokeWeight(0.3);
+  for(let sd of dandelionSeeds){
+    if(!sd.fluffy)continue;
+    let s2=sw*sd.t*0.4,dx=sd.x+s2-hx,dy=sd.y-hy,d=Math.sqrt(dx*dx+dy*dy);
+    if(d>40){let nx=dx/d,ny=dy/d;line(sd.x+s2-nx*3,sd.y-ny*3,sd.x+s2+nx*4,sd.y+ny*4);}
+  }
+  pop();
+}
+
+// ═══════════════════════════════════════════
+// STATE MACHINE
+// ═══════════════════════════════════════════
+function updateStateMachine(){
+  switch(state){
+    case S.IDLE:
+      if(isBlowing) enterState(S.DISPERSING);
+      break;
+    case S.DISPERSING:
+      breathDuration=millis()-breathStartTime;
+      breathPeak=max(breathPeak,breathPowerSm);
+      if(!wasBlow&&isBlowing) breathPulses++;
+      wasBlow=isBlowing;
+      setMusicIntensity(breathPowerSm);
+      if(!isBlowing){
+        if(millis()-stateTimer>STOP_TIME) enterState(S.HOLD);
+      }else stateTimer=millis();
+      break;
+    case S.HOLD:
+      if(isBlowing){enterState(S.DISPERSING);break;}
+      setMusicIntensity(0.06);
+      if(millis()-stateTimer>HOLD_DURATION){
+        currentMood=determineMood();currentPoem=pickPoem(currentMood);
+        generateTargets(currentPoem);assignTargets();
+        lineRevealIndex=0;aggregateStartTime=millis();
+        enterState(S.AGGREGATING);
+      }
+      break;
+    case S.AGGREGATING:{
+      if(isBlowing){enterState(S.DISPERSING);break;}
+      let el=millis()-aggregateStartTime;
+      let nL=currentPoem?currentPoem.lines.length:4;
+      let aggSpd=getAggSpeed();
+      let effMax=MAX_AGGREGATE_TIME/aggSpd;
+      let lineInt=(effMax*0.6)/nL;
+      lineRevealIndex=Math.min(Math.floor(el/lineInt),nL);
+      // Global progress 0→1
+      let progress=constrain(el/effMax,0,1);
+      for(let p of particles) p.aggProgress=progress;
+      let settled=0,tot=0;
+      for(let p of particles){if(p.targetIdx>=0){tot++;if(p.pos.dist(p.target)<3)settled++;}}
+      if((tot>0&&settled/tot>0.85)||el>effMax) enterState(S.DISPLAY);
+      break;
+    }
+    case S.DISPLAY:
+      if(isBlowing){enterState(S.DISPERSING);break;}
+      // Keep all particles at full clarity
+      for(let p of particles) p.aggProgress=1;
+      if(millis()-displayStartTime>DISPLAY_TIMEOUT) enterState(S.REFORMING);
+      break;
+    case S.REFORMING:{
+      if(isBlowing){enterState(S.DISPERSING);break;}
+      let el=millis()-stateTimer;
+      reformProgress=constrain(el/3500,0,1);
+      reformProgress=reformProgress*reformProgress*(3-2*reformProgress);
+      if(el>4000) enterState(S.IDLE);
+      break;
+    }
+  }
+}
+function getAggSpeed(){
+  let b=1.0;
+  if(currentMood==='anxious'||currentMood==='defiant')b=1.4;
+  else if(currentMood==='calm'||currentMood==='tender')b=0.9;
+  else if(currentMood==='wonder')b=1.15;
+  b*=(0.85+breathPeak*0.45);
+  return constrain(b,0.78,1.55);
+}
+function enterState(ns){
+  let prev=state;state=ns;stateTimer=millis();
+  if(ns===S.DISPERSING){
+    if(prev!==S.DISPERSING){breathStartTime=millis();breathDuration=0;breathPeak=0;breathPulses=0;wasBlow=false;initAudio();startMusic();}
+    for(let p of particles){p.targetIdx=-1;p.target=null;p.lineIdx=-1;p.aggProgress=0;}
+    textOverlayAlpha=0;
+    updateHint('');hideCd();
+  }else if(ns===S.AGGREGATING){
+    updateHint('');stopMusic();hideCd();
+  }else if(ns===S.DISPLAY){
+    displayStartTime=millis();
+    for(let p of particles)p.aggProgress=1;
+    updateHint('');
+  }else if(ns===S.REFORMING){
+    reformProgress=0;buildDandelion();assignDandelionPos();
+    for(let p of particles){p.targetIdx=-1;p.target=null;p.lineIdx=-1;}
+    textOverlayAlpha=0;
+    updateHint('reforming…');hideCd();
+  }else if(ns===S.IDLE){
+    assignDandelionPos();
+    updateHint('Blow gently to release the seeds…');hideCd();
+  }
+}
+
+// (countdown now drawn on canvas via drawCountdownOnCanvas)
+function hideCd(){document.getElementById('countdown').classList.remove('visible');}
+
+// ═══════════════════════════════════════════
+// MOOD & POEM
+// ═══════════════════════════════════════════
+function determineMood(){
+  let d=breathDuration/1000,pk=breathPeak;
+  if(d<1.5&&pk<0.4)return'calm';if(d<1.5&&pk>=0.4)return'tender';
+  if(d>=1.5&&d<3&&pk<0.4)return'lonely';if(d>=1.5&&d<3&&pk>=0.4)return'nostalgic';
+  if(breathPulses>=3)return'wonder';if(pk>=0.7)return'defiant';
+  if(d>=3&&pk<0.5)return'lonely';if(d>=3&&pk>=0.5)return'anxious';
+  return'bittersweet';
+}
+function pickPoem(mood){
+  let c=POEMS.filter(p=>p.mood===mood);if(!c.length)c=POEMS;
+  let s=Math.floor(breathDuration*100)^Math.floor(breathPeak*10000)^(breathPulses*97);
+  return c[Math.abs(s)%c.length];
+}
+
+// ═══════════════════════════════════════════
+// TARGETS — larger text, more screen coverage
+// ═══════════════════════════════════════════
+function generateTargets(poem){
+  if(!poem)return;targets=[];
+  pg.clear();pg.pixelDensity(1);pg.textAlign(CENTER,CENTER);
+
+  // LARGE font — poem fills ~60-70% of screen height
+  let maxLineLen=0;
+  for(let l of poem.lines) maxLineLen=Math.max(maxLineLen,l.length);
+
+  // Scale font so longest line fits ~80% of width
+  let fsByWidth=(width*0.78)/(maxLineLen*0.52); // approximate char width ratio
+  let fsByHeight=(height*0.6)/(poem.lines.length*2.2);
+  let fs=Math.min(fsByWidth,fsByHeight);
+  fs=constrain(fs,22,52);
+
+  pg.textSize(fs);pg.textFont('Cormorant Garamond,Georgia,serif');
+  pg.fill(255);pg.noStroke();
+
+  let lh=fs*2.2;
+  let totalH=poem.lines.length*lh;
+  let startY=(height-totalH)/2+lh/2;
+
+  // Save for text overlay rendering
+  poemFontSize=fs; poemLineHeight=lh; poemStartY=startY;
+
+  for(let i=0;i<poem.lines.length;i++) pg.text(poem.lines[i],width/2,startY+i*lh);
+
+  pg.loadPixels();
+  let step=TARGET_SAMPLE_STEP;
+  for(let li=0;li<poem.lines.length;li++){
+    let ly=startY+li*lh,yMin=ly-lh*0.48,yMax=ly+lh*0.48;
+    for(let y=Math.floor(yMin);y<Math.floor(yMax);y+=step)
+      for(let x=0;x<width;x+=step){
+        let idx=4*(y*width+x);
+        if(idx>=0&&idx<pg.pixels.length&&pg.pixels[idx+3]>ALPHA_THRESHOLD)
+          targets.push({x,y,lineIdx:li,br:pg.pixels[idx]/255});
+      }
+  }
+}
+function assignTargets(){
+  for(let i=targets.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[targets[i],targets[j]]=[targets[j],targets[i]];}
+  if(targets.length>NUM_PARTICLES)targets=targets.slice(0,NUM_PARTICLES);
+  for(let i=0;i<particles.length;i++){
+    if(i<targets.length){particles[i].targetIdx=i;particles[i].target=createVector(targets[i].x,targets[i].y);particles[i].lineIdx=targets[i].lineIdx;}
+    else{particles[i].targetIdx=-1;particles[i].target=null;particles[i].lineIdx=-1;}
+  }
+}
+
+// ═══════════════════════════════════════════
+// WIND
+// ═══════════════════════════════════════════
+function windF(x,y){let a=noise(x*0.003,y*0.003,windTime)*TWO_PI*2;return createVector(cos(a),sin(a)).mult(WIND_STRENGTH);}
+
+// ═══════════════════════════════════════════
+// POEM TEXT GLOW OVERLAY
+// Renders actual text with glowing outline on top of particles
+// Fades in during late aggregation, full during display
+// ═══════════════════════════════════════════
+function drawPoemTextOverlay(){
+  if(!currentPoem) return;
+  if(state!==S.AGGREGATING&&state!==S.DISPLAY) return;
+
+  // Compute target alpha
+  let targetAlpha=0;
+  if(state===S.AGGREGATING){
+    let prog=particles[0]?.aggProgress||0;
+    // Start appearing at 55% progress, full at 85%
+    targetAlpha=constrain((prog-0.55)/0.3,0,1);
+  }else if(state===S.DISPLAY){
+    targetAlpha=1;
+  }
+  textOverlayAlpha=lerp(textOverlayAlpha,targetAlpha,0.07);
+  if(textOverlayAlpha<0.005) return;
+
+  let ctx=drawingContext;
+  ctx.save();
+
+  ctx.font=`300 ${poemFontSize}px 'Cormorant Garamond',Georgia,serif`;
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+
+  let pal=PAL[currentMood]||PAL.def;
+  let bc=pal[0]; // base color
+  let a=textOverlayAlpha;
+
+  for(let i=0;i<currentPoem.lines.length;i++){
+    if(state===S.AGGREGATING&&i>lineRevealIndex) continue;
+
+    let la=a; // line alpha
+    if(state===S.AGGREGATING&&i===lineRevealIndex){
+      let prog=particles[0]?.aggProgress||0;
+      la*=constrain((prog-0.45)*2.5,0,1);
+    }
+    if(la<0.005) continue;
+
+    let y=poemStartY+i*poemLineHeight;
+    let txt=currentPoem.lines[i];
+
+    // --- Multi-pass glow: wide → narrow → outline → fill ---
+
+    // Pass 1: wide outer glow (double draw for intensity)
+    ctx.shadowColor=`rgba(${bc[0]},${bc[1]},${bc[2]},${la*0.35})`;
+    ctx.shadowBlur=30;
+    ctx.fillStyle=`rgba(${bc[0]},${bc[1]},${bc[2]},${la*0.02})`;
+    ctx.fillText(txt,width/2,y);
+    ctx.fillText(txt,width/2,y);
+
+    // Pass 2: medium glow
+    ctx.shadowColor=`rgba(${bc[0]},${bc[1]},${bc[2]},${la*0.5})`;
+    ctx.shadowBlur=14;
+    ctx.fillStyle=`rgba(${bc[0]},${bc[1]},${bc[2]},${la*0.04})`;
+    ctx.fillText(txt,width/2,y);
+
+    // Pass 3: tight glow + outline stroke
+    ctx.shadowColor=`rgba(${bc[0]},${bc[1]},${bc[2]},${la*0.7})`;
+    ctx.shadowBlur=5;
+    ctx.strokeStyle=`rgba(${bc[0]},${bc[1]},${bc[2]},${la*0.55})`;
+    ctx.lineWidth=0.7;
+    ctx.strokeText(txt,width/2,y);
+
+    // Pass 4: filled text — visible lettering
+    ctx.shadowBlur=0;
+    // During display: brighter fill so letters are clearly legible
+    let fillA=state===S.DISPLAY?la*0.35:la*0.18;
+    ctx.fillStyle=`rgba(${bc[0]},${bc[1]},${bc[2]},${fillA})`;
+    ctx.fillText(txt,width/2,y);
+  }
+
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════
+// COUNTDOWN — drawn on canvas, always visible during DISPLAY
+// Circular progress ring + seconds
+// ═══════════════════════════════════════════
+function drawCountdownOnCanvas(){
+  if(state!==S.DISPLAY) return;
+
+  let elapsed=millis()-displayStartTime;
+  let remaining=Math.max(0,(DISPLAY_TIMEOUT-elapsed)/1000);
+  let progress=constrain(elapsed/DISPLAY_TIMEOUT,0,1); // 0→1
+
+  let ctx=drawingContext;
+  ctx.save();
+
+  // Position: bottom-right area
+  let rx=width-50, ry=height-50;
+  let radius=22;
+
+  // Background circle
+  ctx.beginPath();
+  ctx.arc(rx,ry,radius,0,TWO_PI);
+  ctx.fillStyle=`rgba(5,5,8,0.5)`;
+  ctx.fill();
+
+  // Progress ring (depleting)
+  let ringAlpha=0.25+progress*0.25; // gets brighter as time runs out
+  ctx.beginPath();
+  ctx.arc(rx,ry,radius,-HALF_PI,-HALF_PI+(1-progress)*TWO_PI);
+  ctx.strokeStyle=`rgba(200,194,180,${ringAlpha})`;
+  ctx.lineWidth=1.5;
+  ctx.stroke();
+
+  // Seconds text
+  let secs=Math.ceil(remaining);
+  ctx.font="11px 'Space Mono',monospace";
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillStyle=`rgba(200,194,180,${0.3+progress*0.3})`;
+  ctx.fillText(secs+'s',rx,ry);
+
+  // Label above
+  ctx.font="9px 'Space Mono',monospace";
+  ctx.fillStyle=`rgba(200,194,180,${0.15+progress*0.15})`;
+  ctx.fillText('reform',rx,ry-radius-10);
+
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════
+// PARTICLE — dynamic during aggregation, shrinks to crisp text
+//
+// Key effect: during AGGREGATING, particles are large, glowing, and
+// dynamic. As aggProgress → 1, they shrink, lose glow, become tiny
+// precise dots that form legible text. In DISPLAY they are at minimum
+// size with high alpha = crisp readable letters.
+// ═══════════════════════════════════════════
+class Particle{
+  constructor(i){
+    this.idx=i;this.homeX=cx;this.homeY=cy;
+    this.pos=createVector(cx,cy);this.vel=createVector(0,0);this.acc=createVector(0,0);
+    this.targetIdx=-1;this.target=null;this.lineIdx=-1;
+    this.aggProgress=0; // 0=just started aggregating, 1=fully settled
+    this.seedData=null;
+    this.bSz=1.5+Math.random()*2.8;this.sz=this.bSz;
+    this.no=Math.random()*1000;
+    this.shape=Math.random();
+    this.rotSpd=(Math.random()-0.5)*0.025;this.rot=Math.random()*TWO_PI;
+    this.pulseP=Math.random()*TWO_PI;this.pulseSp=0.012+Math.random()*0.022;
+    let pi=i%PAL.def.length;
+    this.baseCol=[...PAL.def[pi]];this.col=[...this.baseCol];
+    this.al=90+Math.random()*130;
+    this.trail=[];this.maxTrail=7;
+    this.sparkle=Math.random()<0.07;
+    this.sparkleP=Math.random()*TWO_PI;
+  }
+  setCol(m){let p=PAL[m]||PAL.def;this.col=[...p[this.idx%p.length]];}
+
+  update(){
+    this.acc.set(0,0);this.rot+=this.rotSpd;
+    switch(state){
+      case S.IDLE:this.idle();break;
+      case S.DISPERSING:this.disperse();break;
+      case S.HOLD:this.drift();break;
+      case S.AGGREGATING:this.aggregate();break;
+      case S.DISPLAY:this.displayB();break;
+      case S.REFORMING:this.reform();break;
+    }
+    this.vel.add(this.acc);this.vel.mult(0.952);this.pos.add(this.vel);
+    let m=90;
+    if(this.pos.x<-m)this.pos.x=width+m;if(this.pos.x>width+m)this.pos.x=-m;
+    if(this.pos.y<-m)this.pos.y=height+m;if(this.pos.y>height+m)this.pos.y=-m;
+    if(state===S.DISPERSING||state===S.HOLD){this.trail.push(this.pos.copy());if(this.trail.length>this.maxTrail)this.trail.shift();}
+    else if(this.trail.length>0)this.trail.shift();
+    let pu=sin(frameCount*this.pulseSp+this.pulseP)*0.18+1;
+    this.sz=this.bSz*pu;
+  }
+
+  idle(){
+    let tx=this.homeX+sin(frameCount*0.005+this.no)*2.5;
+    let ty=this.homeY+cos(frameCount*0.007+this.no*0.7)*2.5;
+    this.acc.add(createVector((tx-this.pos.x)*0.055,(ty-this.pos.y)*0.055));
+    this.setCol('def');
+  }
+  disperse(){
+    this.acc.add(windF(this.pos.x,this.pos.y));
+    let out=p5.Vector.sub(this.pos,createVector(cx,cy));
+    if(out.mag()<1)out=p5.Vector.random2D();
+    out.normalize().mult(breathPowerSm*IMPULSE_STRENGTH);
+    this.acc.add(out);
+    this.acc.add(p5.Vector.random2D().mult(breathPowerSm*2.2));
+    this.acc.add(createVector(-out.y,out.x).normalize().mult(breathPowerSm*1.0));
+    this.sz=this.bSz*(1+breathPowerSm*0.8);
+  }
+  drift(){let w=windF(this.pos.x,this.pos.y);w.mult(0.22);this.acc.add(w);this.vel.mult(0.98);}
+
+  aggregate(){
+    if(this.target&&this.lineIdx<=lineRevealIndex){
+      let d=p5.Vector.sub(this.target,this.pos);
+      let dist=d.mag();
+      let aggSpd=getAggSpeed();
+      let prog=this.aggProgress; // 0→1
+
+      // Speed ramps up with progress — starts organic, ends precise
+      let ms=2.5+prog*10*aggSpd;
+      let sp=ms;
+      if(dist<50&&prog<0.75) sp=map(dist,0,50,0.4,sp);
+      if(prog>0.85) sp=ms; // final snap
+
+      d.setMag(sp);
+      let st=p5.Vector.sub(d,this.vel);
+      st.limit(0.5+prog*3.0);
+      this.acc.add(st);
+
+      // Organic jitter — strong early, fades to zero
+      let jitter=0.15*(1-prog*prog);
+      this.acc.add(createVector(
+        (noise(this.no+frameCount*0.025)-0.5)*jitter,
+        (noise(this.no+300+frameCount*0.025)-0.5)*jitter
+      ));
+
+      this.setCol(currentMood);
+    }else{
+      let w=windF(this.pos.x,this.pos.y);w.mult(0.1);this.acc.add(w);
+      let tc=p5.Vector.sub(createVector(cx,cy),this.pos);
+      if(tc.mag()>210){tc.normalize().mult(0.035);this.acc.add(tc);}
+    }
+  }
+
+  displayB(){
+    if(this.target){
+      let d=p5.Vector.sub(this.target,this.pos);
+      if(d.mag()>0.3){d.setMag(min(d.mag()*0.2,2));this.acc.add(d);}
+      // Micro-breathe — very subtle
+      this.acc.add(createVector(
+        (noise(this.no+frameCount*0.004)-0.5)*0.012,
+        (noise(this.no+200+frameCount*0.004)-0.5)*0.012
+      ));
+      this.setCol(currentMood);
+    }else{
+      let w=windF(this.pos.x,this.pos.y);w.mult(0.05);this.acc.add(w);
+      let tc=p5.Vector.sub(createVector(cx,cy),this.pos);
+      if(tc.mag()>230){tc.normalize().mult(0.02);this.acc.add(tc);}
+    }
+  }
+
+  reform(){
+    let tx=this.homeX+sin(frameCount*0.005+this.no)*2;
+    let ty=this.homeY+cos(frameCount*0.007+this.no*0.7)*2;
+    let d=createVector(tx-this.pos.x,ty-this.pos.y);
+    let sp=2.5+reformProgress*7;
+    if(d.mag()<35)sp=map(d.mag(),0,35,0.25,sp);
+    d.setMag(sp);
+    let st=p5.Vector.sub(d,this.vel);st.limit(0.5+reformProgress*2);
+    this.acc.add(st);
+    this.setCol('def');
+  }
+
+  display(){
+    let prog=this.aggProgress; // used for size/alpha transitions
+
+    // === TRAIL (disperse/hold only) ===
+    for(let i=0;i<this.trail.length;i++){
+      let pp=this.trail[i],t=i/this.trail.length;
+      fill(this.col[0],this.col[1],this.col[2],t*this.al*0.22);
+      ellipse(pp.x,pp.y,this.sz*(0.15+t*0.5));
+    }
+
+    // === COMPUTE DYNAMIC SIZE & ALPHA ===
+    // During AGGREGATING: particles shrink from large dynamic → tiny crisp
+    // During DISPLAY: particles are at minimum size, max alpha
+    let drawSize, drawAlpha, glowSize, glowAlpha;
+
+    if(state===S.AGGREGATING&&this.target&&this.lineIdx<=lineRevealIndex){
+      // Dynamic phase → crisp phase
+      // Size: large at start (bSz*1.8) → tiny at end (1.0-1.5)
+      let easedProg=prog*prog; // ease in — stays big longer, snaps small
+      drawSize=lerp(this.bSz*1.6,constrain(this.bSz*0.4,0.8,1.5),easedProg);
+
+      // Alpha: moderate → high
+      drawAlpha=lerp(this.al*0.5,min(this.al*1.3,255),easedProg);
+
+      // Glow: big and bright early → none at end
+      glowSize=lerp(this.sz*5,0,easedProg);
+      glowAlpha=lerp(this.al*0.15,0,easedProg);
+
+      // Add pulse in early phase
+      if(prog<0.6){
+        let pulse=sin(frameCount*0.06+this.pulseP)*0.3*(1-prog/0.6);
+        drawSize*=(1+pulse);
+      }
+    }else if(state===S.DISPLAY&&this.target){
+      // Crisp text mode — tiny, bright, minimal glow
+      drawSize=constrain(this.bSz*0.38,0.7,1.4);
+      drawAlpha=min(this.al*1.4,255);
+      glowSize=drawSize*2;
+      glowAlpha=this.al*0.08;
+    }else if(state===S.REFORMING){
+      drawSize=this.bSz*(0.6+reformProgress*0.4);
+      drawAlpha=this.al*(0.5+reformProgress*0.5);
+      glowSize=drawSize*2.5;
+      glowAlpha=this.al*0.06;
+    }else{
+      // IDLE, DISPERSING, HOLD, unassigned
+      drawSize=this.sz;
+      drawAlpha=this.al;
+      glowSize=this.sz*3.5;
+      glowAlpha=this.al*(state===S.DISPERSING?0.1:0.07);
+    }
+
+    // === GLOW ===
+    if(glowAlpha>0.5&&glowSize>0.5){
+      fill(this.col[0],this.col[1],this.col[2],glowAlpha);
+      ellipse(this.pos.x,this.pos.y,glowSize);
+    }
+
+    // === SPARKLE ===
+    if(this.sparkle&&(state===S.DISPERSING||state===S.AGGREGATING)){
+      let sp=(sin(frameCount*0.08+this.sparkleP)+1)*0.5;
+      if(sp>0.7){
+        fill(255,255,245,drawAlpha*sp*0.25);
+        ellipse(this.pos.x,this.pos.y,drawSize*4*sp);
+      }
+    }
+
+    // === MAIN BODY ===
+    push();translate(this.pos.x,this.pos.y);rotate(this.rot);
+    fill(this.col[0],this.col[1],this.col[2],drawAlpha);noStroke();
+
+    // In display/late aggregation, always use circles for crisp dots
+    let useSimple=(state===S.DISPLAY)||(state===S.AGGREGATING&&prog>0.7);
+
+    if(useSimple){
+      ellipse(0,0,drawSize,drawSize);
+    }else if(this.shape<0.35){
+      ellipse(0,0,drawSize,drawSize);
+    }else if(this.shape<0.6){
+      let s=drawSize*0.55;
+      beginShape();vertex(0,-s);vertex(s*0.65,0);vertex(0,s);vertex(-s*0.65,0);endShape(CLOSE);
+    }else if(this.shape<0.82){
+      let s=drawSize*0.45;
+      rectMode(CENTER);rect(0,0,s*1.8,s*0.35,1);rect(0,0,s*0.35,s*1.8,1);
+    }else{
+      let s=drawSize*0.5;
+      triangle(0,-s,s*0.7,s*0.5,-s*0.7,s*0.5);
+    }
+
+    // Core highlight (less in display for crispness)
+    if(!useSimple){
+      fill(255,255,248,drawAlpha*0.3);
+      ellipse(0,0,drawSize*0.3);
+    }
+    pop();
+  }
+}
+
+// ═══════════════════════════════════════════
+// FACEMESH SETUP (camera only, no mic)
+// ═══════════════════════════════════════════
+async function setupFaceMesh(){
+  try{
+    videoEl=document.getElementById('video');
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:320,height:240,facingMode:'user'}});
+    videoEl.srcObject=stream;await videoEl.play();
+
+    faceMesh=new FaceMesh({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`});
+    faceMesh.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:0.5,minTrackingConfidence:0.5});
+    faceMesh.onResults(r=>{faceLandmarks=r.multiFaceLandmarks?.[0]||null;});
+
+    const cam=new Camera(videoEl,{onFrame:async()=>{await faceMesh.send({image:videoEl});},width:320,height:240});
+    cam.start();cameraStarted=true;
+    if(showDebug)document.getElementById('videoContainer').style.display='block';
+  }catch(e){
+    console.warn('Camera not available:',e);
+    updateHint('Camera needed — or press SPACE to simulate');
+  }
+}
+
+// ═══════════════════════════════════════════
+// UI & DEBUG
+// ═══════════════════════════════════════════
+function updateHint(t){let e=document.getElementById('hint');if(t){e.textContent=t;e.style.opacity='1';}else e.style.opacity='0';}
+function updateDebugPanel(){
+  let n=['IDLE','DISPERSING','HOLD','AGGREGATING','DISPLAY','REFORMING'];
+  document.getElementById('debug').innerHTML=`
+    ${n[state]} | ${Math.round(frameRate())} fps<br>
+    mouthRaw: ${mouthOpenRatio.toFixed(3)} smooth: ${mouthOpenRatioSmoothed.toFixed(3)}<br>
+    isBlowing: ${isBlowing} confirmF: ${blowConfirmCount} releaseF: ${blowReleaseCount}<br>
+    breathPower: ${breathPowerSm.toFixed(3)} peak: ${breathPeak.toFixed(2)}<br>
+    mood: ${currentMood} | targets: ${targets.length} | lines: ${lineRevealIndex}<br>
+    dur: ${(breathDuration/1000).toFixed(1)}s pulses: ${breathPulses}<br>
+    cam: ${cameraStarted?'ON':'OFF'} | aggProg: ${particles[0]?.aggProgress?.toFixed(2)||0}
+  `;
+}
+function keyPressed(){
+  if(key==='d'||key==='D'){showDebug=!showDebug;document.getElementById('debug').style.display=showDebug?'block':'none';if(cameraStarted)document.getElementById('videoContainer').style.display=showDebug?'block':'none';}
+  if(key==='r'||key==='R'){let ms=Object.keys(PAL).filter(m=>m!=='def');currentMood=ms[Math.floor(Math.random()*ms.length)];currentPoem=pickPoem(currentMood);generateTargets(currentPoem);assignTargets();lineRevealIndex=currentPoem.lines.length;aggregateStartTime=millis()-MAX_AGGREGATE_TIME;enterState(S.AGGREGATING);}
+  if(key===' '){
+    // Simulate blow
+    isBlowing=true;blowConfirmCount=BLOW_CONFIRM_FRAMES;blowReleaseCount=0;
+    breathPowerSm=lerp(breathPowerSm,0.7,0.3);
+  }
+}
+function keyReleased(){
+  if(key===' '){
+    isBlowing=false;blowReleaseCount=BLOW_RELEASE_FRAMES;blowConfirmCount=0;
+    breathPowerSm=lerp(breathPowerSm,0,0.15);
+  }
+}
+function windowResized(){
+  resizeCanvas(windowWidth,windowHeight);cx=width/2;cy=height/2;
+  pg=createGraphics(width,height);pg.pixelDensity(1);
+  buildDandelion();
+  if(state===S.IDLE||state===S.REFORMING)assignDandelionPos();
+  if(currentPoem&&(state===S.AGGREGATING||state===S.DISPLAY)){generateTargets(currentPoem);assignTargets();}
+}
+
+// ═══════════════════════════════════════════
+// START
+// ═══════════════════════════════════════════
+document.getElementById('startBtn').addEventListener('click',async()=>{
+  document.getElementById('overlay').classList.add('hidden');
+  await setupFaceMesh();
+  if(!cameraStarted) updateHint('Press SPACE to simulate breath (no camera detected)');
+});
+</script>
+</body>
+</html>
